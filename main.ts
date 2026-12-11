@@ -66,9 +66,9 @@ Watchlist rule honoured: the house watchlist (${e.watchlist_size} protocols at o
 ${lanes}
 Lane sum: ${e.lane_sum} of ${e.protocol_count}. Nothing is dropped silently: set-aside lanes keep their TVL and their reason.
 
-## Value model: Huber size-and-category model on priced peers
+## Value model: Median-regression size-and-category model on priced peers
 Fit peers: ${e.fit_peers} of ${e.priced_peers} priced protocols. Giant quarantine (excluded from the fit so exchange-scale TVL cannot bend the curve; still counted in the ledger): ${giants}.
-Form (forward-selected: a term joins only if it improves BOTH blind tests): log(mcap) on ${v.beta.length} terms, Huber IRLS, 3 reweightings, ridge 1. Beta: ${v.beta.join(', ')}.
+Form (forward-selected: a term joins only if it improves BOTH blind tests): log(mcap) on ${v.beta.length} terms, median (L1) IRLS, 25 reweightings, ridge 1. Beta: ${v.beta.join(', ')}.
 Blind test 1 (leave-one-out, ${e.fit_peers} peers): median miss x${v.loo_miss} vs house starter x${v.loo_starter}.
 Blind test 2 (walk-forward by listing date, train oldest 60%, test newest ${v.wf_n}): median miss x${v.wf_miss} vs starter x${v.wf_starter} — walk-forward improvement x${v.wf_improvement}. Era-cut check (train listed before 2024, test ${v.era_wf_n} listed since): miss x${v.era_wf_miss}. Category shrinkage k=${v.shrink} chosen by the same two tests (table below).
 Term discipline (forward selection from intercept+logTVL+category; final model LOO x${v.loo_miss}, WF x${v.wf_miss}):

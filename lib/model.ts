@@ -105,11 +105,12 @@ function fitValue(peers: SnapshotProtocol[], asOf: string, terms: string[], shri
   for (const [k, v] of byCat) catMed.set(k, (v.reduce((a, b) => a + b, 0) + shrink * globalMed) / (v.length + shrink));
   const X = peers.map((p) => valueFeats(p, asOf, catMed, globalMed, terms));
   const y = peers.map((p) => Math.log(p.mcap_usd!));
+  // Median (L1) regression via IRLS: the blind-test metric is a median miss, so the fit
+  // targets the conditional median directly. Deterministic: fixed iteration count.
   let w = peers.map(() => 1); let beta = ridgeFit(X, y, w, 1);
-  for (let it = 0; it < 3; it++) {
+  for (let it = 0; it < 25; it++) {
     const res = X.map((x, i) => y[i]! - x.reduce((s, v, j) => s + v * beta[j]!, 0));
-    const med = median(res); const s = 1.4826 * median(res.map((r) => Math.abs(r - med))) || 1;
-    w = res.map((r) => (r === 0 ? 1 : Math.min(1, (1.345 * s) / Math.abs(r))));
+    w = res.map((r) => 1 / Math.max(0.05, Math.abs(r)));
     beta = ridgeFit(X, y, w, 1);
   }
   return { beta, catMed, globalMed, terms: terms.map((t) => TERM_LABEL[t]!) };

@@ -17,7 +17,7 @@
     var line = sorted.map(function (p, i) { return (i ? 'L' : 'M') + X(Math.log10(p.tvl_usd)).toFixed(1) + ' ' + Y(Math.log10(p.fitted)).toFixed(1); }).join(' ');
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Priced peers: market cap against TVL with the fitted size curve">' +
       '<path d="' + line + '" fill="none" stroke="#ffb454" stroke-width="2"/>' + dots +
-      '<text x="' + pad + '" y="16" fill="#9fb0c0" font-size="11">log market cap vs log TVL — ' + pts.length + ' fit peers, amber = Huber model fit</text></svg>';
+      '<text x="' + pad + '" y="16" fill="#9fb0c0" font-size="11">log market cap vs log TVL — ' + pts.length + ' fit peers, amber = median model fit</text></svg>';
   }
   function calibration() {
     var rows = O.calibration.map(function (c) {
@@ -30,7 +30,7 @@
     var lanes = E.lanes.map(function (l) { return '<tr><td>' + esc(l.lane) + '</td><td class="num">' + l.count + '</td><td class="num">' + usd(l.tvl_usd) + '</td><td>' + esc(l.note) + '</td></tr>'; }).join('');
     var terms = V.term_tests.map(function (t) { return '<tr><td>drop ' + esc(t.term) + '</td><td class="num">x' + t.loo_miss + '</td><td class="num">x' + t.wf_miss + '</td><td>' + (t.kept ? '<span class="pos">kept — dropping worsens both</span>' : 'reviewed') + '</td></tr>'; }).join('');
     return '<h1>Token Radar v2</h1>' +
-      '<p class="sub">Huber size-and-category value &times; peer launch odds, every term held-out tested twice, bootstrap rank ranges, pro-rata farm economics against a T-bill hurdle. Ranked by expected value = value-if-launched &times; 12-month odds. Snapshot ' + esc(R.as_of) + ' (sealed; the board reads the same bytes the grader reads).</p>' +
+      '<p class="sub">Median-regression size-and-category value &times; peer launch odds, every term held-out tested twice, bootstrap rank ranges, pro-rata farm economics against a T-bill hurdle. Ranked by expected value = value-if-launched &times; 12-month odds. Snapshot ' + esc(R.as_of) + ' (sealed; the board reads the same bytes the grader reads).</p>' +
       '<div class="strip"><span class="chip">Integrity: <b>' + esc(E.self_check) + '</b></span></div>' +
       '<div class="grid">' +
       '<div class="card"><div class="lbl">Value blind test (leave-one-out)</div><div class="big">x' + V.loo_miss + '</div>median miss vs starter x' + V.loo_starter + ' on ' + E.fit_peers + ' priced peers</div>' +
