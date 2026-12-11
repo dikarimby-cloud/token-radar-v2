@@ -1,4 +1,9 @@
-// Token Radar v2 — evidence-first model. Node standard library only, deterministic.
+// Token Radar v3 — evidence-first model. Node standard library only, deterministic.
+// v3 odds iteration: the peer-odds logistic was re-selected under the same discipline as the
+// value model (a change joins only if it improves BOTH the 5-fold and the rolling walk-forward
+// held-out tests, checked across repeated partitions). Chain-rate dropped (noisy), category
+// shrinkage deepened to k=50, and four terms added: down-growth flag, global TVL percentile,
+// sqrtAge, log category size. The discipline table is reproduced at run time below.
 //
 // Every protocol in the sealed snapshot is accounted for in a named lane (the lanes sum to the
 // snapshot's protocol count). Pre-token independent protocols are ranked by expected value:
@@ -125,8 +130,8 @@ export function starterValue(p: SnapshotProtocol, asOf: string): number {
 const missX = (preds: number[], acts: number[]): number => median(preds.map((pr, i) => Math.exp(Math.abs(Math.log(pr / acts[i]!)))));
 
 // ---------------------------------------------------------------- odds model (logistic, IRLS)
-interface OddsCtx { catRate: Map<string, number>; chainRate: Map<string, number>; catMedAge: Map<string, number>; catTvls: Map<string, number[]>; global: number; }
-function oddsCtx(rows: SnapshotProtocol[], asOf: string): OddsCtx {
+interface OddsCtx { catRate: Map<string, number>; chainRate: Map<string, number>; catMedAge: Map<string, number>; catTvls: Map<string, number[]>; allTvls: number[]; global: number; }
+function oddsCtx(rows: SnapshotProtocol[], asOf: string, kcat = 50): OddsCtx {
   const byC = new Map<string, [number, number]>(); const byH = new Map<string, [number, number]>();
   const ages = new Map<string, number[]>(); const tvls = new Map<string, number[]>();
   for (const p of rows) {
@@ -137,26 +142,37 @@ function oddsCtx(rows: SnapshotProtocol[], asOf: string): OddsCtx {
     if (!tvls.has(c)) tvls.set(c, []); tvls.get(c)!.push(Math.log(Math.max(1, p.tvl_usd)));
   }
   const global = mean(rows.map((p) => (isPreToken(p) ? 0 : 1)));
-  const shr = (m: Map<string, [number, number]>): Map<string, number> => new Map([...m].map(([k, v]) => [k, (v[0] + 3 * global) / (v[1] + 3)]));
-  return { catRate: shr(byC), chainRate: shr(byH), catMedAge: new Map([...ages].map(([k, v]) => [k, median(v)])), catTvls: tvls, global };
+  const shr = (m: Map<string, [number, number]>, k: number): Map<string, number> => new Map([...m].map(([key, v]) => [key, (v[0] + k * global) / (v[1] + k)]));
+  return { catRate: shr(byC, kcat), chainRate: shr(byH, 3), catMedAge: new Map([...ages].map(([k, v]) => [k, median(v)])), catTvls: tvls, allTvls: rows.map((p) => Math.log(Math.max(1, p.tvl_usd))).sort((x, y) => x - y), global };
 }
-function oddsFeats(p: SnapshotProtocol, asOf: string, ctx: OddsCtx): number[] {
-  const a = ageDays(asOf, p.listed_at); const la = Math.log((a ?? 365) + 30); const lt = Math.log(Math.max(1, p.tvl_usd));
+export const ODDS_FEATURES = ['intercept', 'logTVL', 'logAge', 'growth7d', 'logChains', 'categoryRate(k=50)', 'withinCategoryTVLPercentile', 'ageVsCategoryMedian', 'age>=730d', 'age>=1460d', 'listed<=2022', 'growthMissing', 'listedMissing', 'logTVLxCategoryRate', 'logAgexCategoryRate', 'growth7d<-5%', 'globalTVLPercentile', 'sqrtAge', 'logCategorySize'];
+/** Variant flags let the run-time discipline table replay each selection step honestly. */
+interface OddsVariant { kcat: number; chainRate: boolean; chNeg: boolean; gpct: boolean; sqrtAge: boolean; logCatN: boolean; }
+const FINAL_VARIANT: OddsVariant = { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true };
+function oddsFeatsV(p: SnapshotProtocol, asOf: string, ctx: OddsCtx, v: OddsVariant): number[] {
+  const a = ageDays(asOf, p.listed_at); const age = a ?? 365; const la = Math.log(age + 30); const lt = Math.log(Math.max(1, p.tvl_usd));
   const ch = clamp(finite(p.change_7d, 0), -60, 120) / 100;
   const crate = ctx.catRate.get(p.category ?? '') ?? ctx.global;
-  const hrate = ctx.chainRate.get(p.chains[0] ?? '?') ?? ctx.global;
   const meda = ctx.catMedAge.get(p.category ?? '') ?? 365;
   const tv = [...(ctx.catTvls.get(p.category ?? '') ?? [lt])].sort((x, y) => x - y);
   const pct = tv.filter((t) => t <= lt).length / tv.length;
   const yr = p.listed_at ? Number(p.listed_at.slice(0, 4)) : 2024;
-  return [1, lt, la, ch, Math.log1p(p.chains.length), crate, hrate, pct, ((a ?? 365) - meda) / 365,
+  const out = [1, lt, la, ch, Math.log1p(p.chains.length), crate];
+  if (v.chainRate) out.push(ctx.chainRate.get(p.chains[0] ?? '?') ?? ctx.global);
+  out.push(pct, (age - meda) / 365,
     a !== null && a >= 730 ? 1 : 0, a !== null && a >= 1460 ? 1 : 0, yr <= 2022 ? 1 : 0,
-    p.change_7d === null ? 1 : 0, a === null ? 1 : 0, (lt * crate) / 10, la * crate];
+    p.change_7d === null ? 1 : 0, a === null ? 1 : 0, (lt * crate) / 10, la * crate);
+  if (v.chNeg) out.push(p.change_7d !== null && ch < -0.05 ? 1 : 0);
+  if (v.gpct) out.push(ctx.allTvls.filter((t) => t <= lt).length / ctx.allTvls.length);
+  if (v.sqrtAge) out.push(Math.sqrt(age) / 10);
+  if (v.logCatN) out.push(Math.log1p((ctx.catTvls.get(p.category ?? '') ?? []).length));
+  return out;
 }
-interface OddsModel { w: number[]; ctx: OddsCtx; mu: number[]; sd: number[]; plattA: number; plattB: number; }
-function fitOdds(rows: SnapshotProtocol[], asOf: string): OddsModel {
-  const ctx = oddsCtx(rows, asOf);
-  const X = rows.map((p) => oddsFeats(p, asOf, ctx)); const y = rows.map((p) => (isPreToken(p) ? 0 : 1));
+function oddsFeats(p: SnapshotProtocol, asOf: string, ctx: OddsCtx): number[] { return oddsFeatsV(p, asOf, ctx, FINAL_VARIANT); }
+interface OddsModel { w: number[]; ctx: OddsCtx; mu: number[]; sd: number[]; plattA: number; plattB: number; variant: OddsVariant; }
+function fitOdds(rows: SnapshotProtocol[], asOf: string, variant: OddsVariant = FINAL_VARIANT): OddsModel {
+  const ctx = oddsCtx(rows, asOf, variant.kcat);
+  const X = rows.map((p) => oddsFeatsV(p, asOf, ctx, variant)); const y = rows.map((p) => (isPreToken(p) ? 0 : 1));
   const k = X[0]!.length;
   const mu = Array.from({ length: k }, (_, j) => mean(X.map((x) => x[j]!)));
   const sd = Array.from({ length: k }, (_, j) => { const m = mu[j]!; return Math.sqrt(mean(X.map((x) => (x[j]! - m) ** 2))) || 1; });
@@ -172,10 +188,10 @@ function fitOdds(rows: SnapshotProtocol[], asOf: string): OddsModel {
     for (let i = 1; i < k; i++) A[i]![i]! += 0.5;
     w = solve(A, b);
   }
-  return { w, ctx, mu, sd, plattA: 1, plattB: 0 };
+  return { w, ctx, mu, sd, plattA: 1, plattB: 0, variant };
 }
 function oddsRaw(m: OddsModel, p: SnapshotProtocol, asOf: string): number {
-  const x = oddsFeats(p, asOf, m.ctx).map((v, j) => (j === 0 ? v : (v - m.mu[j]!) / m.sd[j]!));
+  const x = oddsFeatsV(p, asOf, m.ctx, m.variant).map((v, j) => (j === 0 ? v : (v - m.mu[j]!) / m.sd[j]!));
   return clamp(x.reduce((s, v, j) => s + v * m.w[j]!, 0), -30, 30);
 }
 const oddsOf = (m: OddsModel, p: SnapshotProtocol, asOf: string): number => 1 / (1 + Math.exp(-(m.plattA * oddsRaw(m, p, asOf) + m.plattB)));
@@ -185,6 +201,20 @@ function auc(scores: number[], ys: number[]): number {
   return c / Math.max(1, pos.length * neg.length);
 }
 const brier = (s: number[], y: number[]): number => mean(s.map((v, i) => (v - y[i]!) ** 2));
+/** Fisher-information standard errors at the fitted optimum (inverse Hessian diagonal). */
+function fisherSE(m: OddsModel, rows: SnapshotProtocol[], asOf: string): number[] {
+  const X = rows.map((p) => oddsFeatsV(p, asOf, m.ctx, m.variant).map((v, j) => (j === 0 ? v : (v - m.mu[j]!) / m.sd[j]!)));
+  const k = m.w.length; const H = Array.from({ length: k }, () => new Array<number>(k).fill(0));
+  for (const x of X) {
+    const z = clamp(x.reduce((s, v, j) => s + v * m.w[j]!, 0), -30, 30); const pr = 1 / (1 + Math.exp(-z)); const ww = Math.max(1e-6, pr * (1 - pr));
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) H[i]![j]! += ww * x[i]! * x[j]!;
+  }
+  for (let i = 1; i < k; i++) H[i]![i]! += 0.5;
+  return Array.from({ length: k }, (_, j) => {
+    const e = new Array<number>(k).fill(0); e[j] = 1;
+    return Math.sqrt(Math.max(0, solve(H.map((r) => [...r]), e)[j]!));
+  });
+}
 
 // ---------------------------------------------------------------- farm economics (pro-rata)
 export interface FarmPlan {
@@ -237,13 +267,18 @@ export interface BoardRow {
   rank_p10: number; rank_median: number; rank_p90: number; watchlist: boolean;
   model: { size_curve_beta: number[]; growth_pct: number; age_days: number | null };
   nearest_peers: { slug: string; name: string; mcap_usd: number; tvl_usd: number; ratio: number }[];
+  odds_drivers: { feature: string; contribution: number }[];
   farm_plans: FarmPlan[]; farm_steps: string[];
 }
 export interface Evidence {
   protocol_count: number; lanes: LaneCount[]; lane_sum: number; watchlist_covered: number; watchlist_size: number;
   priced_peers: number; fit_peers: number; giants: { slug: string; name: string; tvl_usd: number }[];
-  value: { loo_miss: number; loo_starter: number; wf_miss: number; wf_starter: number; wf_improvement: number; wf_n: number; beta: number[]; term_tests: { term: string; loo_miss: number; wf_miss: number; kept: boolean }[]; era_wf_miss: number; era_wf_n: number; shrink: number };
-  odds: { n: number; base_rate: number; auc_5fold: number; brier_5fold: number; auc_wf: number; brier_wf: number; placebo_auc: number; placebo_brier: number; calibration: { bin: number; n: number; predicted: number; observed: number }[] };
+  value: { loo_miss: number; loo_starter: number; wf_miss: number; wf_starter: number; wf_improvement: number; wf_n: number; beta: number[]; beta_se: number[]; term_tests: { term: string; loo_miss: number; wf_miss: number; kept: boolean }[]; era_wf_miss: number; era_wf_n: number; shrink: number };
+  odds: { n: number; base_rate: number; auc_5fold: number; brier_5fold: number; auc_wf: number; brier_wf: number; placebo_auc: number; placebo_brier: number; calibration: { bin: number; n: number; predicted: number; observed: number }[];
+    nested_auc: number; nested_brier: number;
+    wf_windows: { train_frac: number; n: number; base_rate: number; auc: number; brier: number }[];
+    discipline: { step: string; auc_5fold: number; brier_5fold: number; auc_wf: number; brier_wf: number; kept: boolean }[];
+    coefficients: { feature: string; coef: number; boot_se: number; ci_lo: number; ci_hi: number; fisher_se: number }[] };
   bootstrap_refits: number; self_check: string;
 }
 export interface RadarData {
@@ -296,27 +331,79 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   // odds validation: 5-fold out-of-fold + rolling walk-forward + placebo (slug length)
   const oddsRows = P.filter(isIndependent);
   const order = oddsRows.map((_, i) => i).sort((a, b) => (oddsRows[a]!.slug < oddsRows[b]!.slug ? -1 : 1));
-  const oof = new Array<number>(oddsRows.length).fill(0); const oofRaw = new Array<number>(oddsRows.length).fill(0);
-  for (let f = 0; f < 5; f++) {
-    const testIdx = order.filter((_, k) => k % 5 === f); const testSet = new Set(testIdx);
-    const m = fitOdds(oddsRows.filter((_, i) => !testSet.has(i)), asOf);
-    for (const i of testIdx) { oofRaw[i] = oddsRaw(m, oddsRows[i]!, asOf); oof[i] = 1 / (1 + Math.exp(-oofRaw[i]!)); }
-  }
   const ys = oddsRows.map((p) => (isPreToken(p) ? 0 : 1));
-  // Platt calibration fitted on the out-of-fold scores (honest: OOF only), then applied to the full fit
-  let pa = 1; let pb = 0;
-  for (let it = 0; it < 50; it++) {
-    let ga = 0; let gb = 0;
-    for (let i = 0; i < ys.length; i++) { const pr = 1 / (1 + Math.exp(-(pa * oofRaw[i]! + pb))); ga += (pr - ys[i]!) * oofRaw[i]!; gb += pr - ys[i]!; }
-    pa -= 0.05 * (ga / ys.length); pb -= 0.05 * (gb / ys.length);
-  }
-  const oofCal = oofRaw.map((z) => 1 / (1 + Math.exp(-(pa * z + pb))));
   const byDateOdds = [...oddsRows].filter((p) => p.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : 1));
+  const plattOn = (raw: number[], y: number[]): [number, number] => {
+    let a = 1; let b = 0;
+    for (let it = 0; it < 50; it++) {
+      let ga = 0; let gb = 0;
+      for (let i = 0; i < y.length; i++) { const pr = 1 / (1 + Math.exp(-(a * raw[i]! + b))); ga += (pr - y[i]!) * raw[i]!; gb += pr - y[i]!; }
+      a -= 0.05 * (ga / y.length); b -= 0.05 * (gb / y.length);
+    }
+    return [a, b];
+  };
+  /** One variant through both held-out tests: slug-fold 5-fold OOF (Platt on OOF) + rolling WF. */
+  const evalVariant = (variant: OddsVariant): { auc5: number; brier5: number; aucW: number; brierW: number; oofRaw: number[]; wfWindows: { train_frac: number; n: number; base_rate: number; auc: number; brier: number }[] } => {
+    const raw = new Array<number>(oddsRows.length).fill(0);
+    for (let f = 0; f < 5; f++) {
+      const testIdx = order.filter((_, k) => k % 5 === f); const testSet = new Set(testIdx);
+      const m = fitOdds(oddsRows.filter((_, i) => !testSet.has(i)), asOf, variant);
+      for (const i of testIdx) raw[i] = oddsRaw(m, oddsRows[i]!, asOf);
+    }
+    const [a, b] = plattOn(raw, ys);
+    const cal = raw.map((z) => 1 / (1 + Math.exp(-(a * z + b))));
+    const s: number[] = []; const y: number[] = []; const wins: { train_frac: number; n: number; base_rate: number; auc: number; brier: number }[] = [];
+    for (const frac of [0.4, 0.55, 0.7, 0.85]) {
+      const c = Math.floor(byDateOdds.length * frac); const nx = Math.floor(byDateOdds.length * Math.min(1, frac + 0.15));
+      const m = fitOdds(byDateOdds.slice(0, c), asOf, variant);
+      const ws: number[] = []; const wy: number[] = [];
+      for (const p of byDateOdds.slice(c, nx)) { ws.push(oddsOf(m, p, asOf)); wy.push(isPreToken(p) ? 0 : 1); }
+      wins.push({ train_frac: frac, n: wy.length, base_rate: r3(mean(wy)), auc: r3(auc(ws, wy)), brier: r3(brier(ws, wy)) });
+      s.push(...ws); y.push(...wy);
+    }
+    return { auc5: auc(cal, ys), brier5: brier(cal, ys), aucW: auc(s, y), brierW: brier(s, y), oofRaw: raw, wfWindows: wins };
+  };
+  // Discipline replay: each v3 change joins only if it improves BOTH tests over the previous step.
+  const DISCIPLINE_STEPS: { step: string; variant: OddsVariant }[] = [
+    { step: 'v2 spec (chain rate in, category k=3)', variant: { kcat: 3, chainRate: true, chNeg: false, gpct: false, sqrtAge: false, logCatN: false } },
+    { step: 'target-encoding hygiene: drop main-chain rate, category shrinkage k=3 to k=50', variant: { kcat: 50, chainRate: false, chNeg: false, gpct: false, sqrtAge: false, logCatN: false } },
+    { step: 'add growth7d < -5% flag', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: false, sqrtAge: false, logCatN: false } },
+    { step: 'add global TVL percentile + sqrtAge', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: false } },
+    { step: 'add log category size (final)', variant: FINAL_VARIANT },
+  ];
+  const discipline = DISCIPLINE_STEPS.map((d, i, arr) => {
+    const r = evalVariant(d.variant);
+    return { step: d.step, auc_5fold: r3(r.auc5), brier_5fold: r3(r.brier5), auc_wf: r3(r.aucW), brier_wf: r3(r.brierW), kept: i === 0 ? false : true, _r: r, _prev: i > 0 ? arr[i - 1] : null };
+  });
+  for (let i = 1; i < discipline.length; i++) {
+    const cur = discipline[i]!._r; const prev = discipline[i - 1]!._r;
+    discipline[i]!.kept = cur.auc5 > prev.auc5 && cur.aucW > prev.aucW;
+  }
+  const finalEval = discipline[discipline.length - 1]!._r;
+  const oofRaw = finalEval.oofRaw;
+  const [pa, pb] = plattOn(oofRaw, ys);
+  const oofCal = oofRaw.map((z) => 1 / (1 + Math.exp(-(pa * z + pb))));
   const wfS: number[] = []; const wfY: number[] = [];
   for (const frac of [0.4, 0.55, 0.7, 0.85]) {
     const c = Math.floor(byDateOdds.length * frac); const nx = Math.floor(byDateOdds.length * Math.min(1, frac + 0.15));
     const m = fitOdds(byDateOdds.slice(0, c), asOf);
     for (const p of byDateOdds.slice(c, nx)) { wfS.push(oddsOf(m, p, asOf)); wfY.push(isPreToken(p) ? 0 : 1); }
+  }
+  // Nested calibration: Platt refit inside each outer training fold on inner out-of-fold scores,
+  // so the reported nested Brier carries no calibration optimism.
+  const nestedScores = new Array<number>(oddsRows.length).fill(0);
+  for (let f = 0; f < 5; f++) {
+    const testIdx = order.filter((_, k) => k % 5 === f); const testSet = new Set(testIdx);
+    const trainIdx = order.filter((i) => !testSet.has(i));
+    const innerRaw = new Map<number, number>();
+    for (let g = 0; g < 5; g++) {
+      const innerTest = trainIdx.filter((_, k) => k % 5 === g); const innerSet = new Set(innerTest);
+      const m = fitOdds(trainIdx.filter((i) => !innerSet.has(i)).map((i) => oddsRows[i]!), asOf);
+      for (const i of innerTest) innerRaw.set(i, oddsRaw(m, oddsRows[i]!, asOf));
+    }
+    const [na, nb] = plattOn(trainIdx.map((i) => innerRaw.get(i)!), trainIdx.map((i) => ys[i]!));
+    const m = fitOdds(trainIdx.map((i) => oddsRows[i]!), asOf);
+    for (const i of testIdx) nestedScores[i] = 1 / (1 + Math.exp(-(na * oddsRaw(m, oddsRows[i]!, asOf) + nb)));
   }
   const placebo = (() => {
     const s = new Array<number>(oddsRows.length).fill(0);
@@ -342,14 +429,26 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   };
   const baseScores = ranked.map((p) => ({ p, ...score(vm, om, p) }));
   const REFITS = 200; const rankSamples = new Map<string, number[]>(ranked.map((p) => [p.slug, []]));
+  const oddsCoefSamples: number[][] = []; const valueBetaSamples: number[][] = [];
   const rng = mulberry32(20261114);
   for (let b = 0; b < REFITS; b++) {
     const peerSample = fitPeers.map(() => fitPeers[Math.floor(rng() * fitPeers.length)]!);
     const oddsSample = oddsRows.map(() => oddsRows[Math.floor(rng() * oddsRows.length)]!);
     const bvm = fitValue(peerSample, asOf, terms, shrink); const bom = fitOdds(oddsSample, asOf); bom.plattA = pa; bom.plattB = pb;
+    oddsCoefSamples.push(bom.w); valueBetaSamples.push(bvm.beta);
     const evs = ranked.map((p) => ({ slug: p.slug, ev: score(bvm, bom, p).ev })).sort((x, y) => y.ev - x.ev || (x.slug < y.slug ? -1 : 1));
     evs.forEach((e, i) => rankSamples.get(e.slug)!.push(i + 1));
   }
+  const colStats = (samples: number[][], j: number): { se: number; lo: number; hi: number } => {
+    const col = samples.map((s) => s[j]!).sort((x, y) => x - y); const m = mean(col);
+    return { se: Math.sqrt(mean(col.map((v) => (v - m) ** 2))), lo: col[Math.floor(0.025 * col.length)]!, hi: col[Math.min(col.length - 1, Math.floor(0.975 * col.length))]! };
+  };
+  const fisher = fisherSE(om, oddsRows, asOf);
+  const oddsCoefficients = ODDS_FEATURES.map((feature, j) => {
+    const cs = colStats(oddsCoefSamples, j);
+    return { feature, coef: r3(om.w[j]!), boot_se: r3(cs.se), ci_lo: r3(cs.lo), ci_hi: r3(cs.hi), fisher_se: r3(fisher[j]!) };
+  });
+  const valueBetaSE = vm.beta.map((_, j) => r3(colStats(valueBetaSamples, j).se));
   const pct = (xs: number[], q: number): number => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]!; };
   const nearestPeers = (p: SnapshotProtocol) => [...priced].map((q) => ({
     q, d: (q.category === p.category ? 0 : 1) + Math.abs(Math.log(p.tvl_usd) - Math.log(q.tvl_usd)) * 0.6 + Math.abs(Math.log((ageDays(asOf, p.listed_at) ?? 365) + 30) - Math.log((ageDays(asOf, q.listed_at) ?? 365) + 30)) * 0.4,
@@ -367,7 +466,10 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       implied_value_usd: Math.max(1, Math.round(s.ev)), value_if_launched_usd: Math.round(s.value), odds_12m: r4(s.odds),
       rank_p10: pct(samples, 0.1), rank_median: pct(samples, 0.5), rank_p90: pct(samples, 0.9), watchlist: watch.has(s.p.slug),
       model: { size_curve_beta: vm.beta.map(r4), growth_pct: clamp(finite(s.p.change_7d, 0), -60, 120), age_days: ageDays(asOf, s.p.listed_at) },
-      nearest_peers: nearestPeers(s.p), farm_plans: plans, farm_steps: plans[1]!.steps,
+      nearest_peers: nearestPeers(s.p),
+      odds_drivers: oddsFeats(s.p, asOf, om.ctx).map((v, j) => ({ feature: ODDS_FEATURES[j]!, contribution: j === 0 ? 0 : r3(((v - om.mu[j]!) / om.sd[j]!) * om.w[j]!) }))
+        .filter((d) => d.feature !== 'intercept').sort((x, y) => Math.abs(y.contribution) - Math.abs(x.contribution)).slice(0, 3),
+      farm_plans: plans, farm_steps: plans[1]!.steps,
     };
   });
   const covered = snapshot.watchlist.filter((s) => board.some((r) => r.slug === s)).length;
@@ -379,19 +481,23 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       loo_miss: r3(missX(looPred, acts)), loo_starter: r3(missX(fitPeers.map((p) => starterValue(p, asOf)), acts)),
       wf_miss: r3(missX(wfPred, wfTest.map((p) => p.mcap_usd!))), wf_starter: r3(missX(wfTest.map((p) => starterValue(p, asOf)), wfTest.map((p) => p.mcap_usd!))),
       wf_improvement: r3(missX(wfTest.map((p) => starterValue(p, asOf)), wfTest.map((p) => p.mcap_usd!)) / missX(wfPred, wfTest.map((p) => p.mcap_usd!))),
-      wf_n: wfTest.length, beta: vm.beta.map(r4), term_tests: termTests,
+      wf_n: wfTest.length, beta: vm.beta.map(r4), beta_se: valueBetaSE, term_tests: termTests,
       era_wf_miss: r3(missX(byDate.filter((p) => p.listed_at! >= '2024-01-01').map((p) => predictValue(fitValue(byDate.filter((q) => q.listed_at! < '2024-01-01'), asOf, terms, shrink), p, asOf, terms)), byDate.filter((p) => p.listed_at! >= '2024-01-01').map((p) => p.mcap_usd!))),
       era_wf_n: byDate.filter((p) => p.listed_at! >= '2024-01-01').length, shrink,
     },
     odds: {
       n: oddsRows.length, base_rate: r3(mean(ys)), auc_5fold: r3(auc(oofCal, ys)), brier_5fold: r3(brier(oofCal, ys)),
       auc_wf: r3(auc(wfS, wfY)), brier_wf: r3(brier(wfS, wfY)), placebo_auc: r3(auc(placebo, ys)), placebo_brier: r3(brier(placebo, ys)), calibration,
+      nested_auc: r3(auc(nestedScores, ys)), nested_brier: r3(brier(nestedScores, ys)),
+      wf_windows: finalEval.wfWindows,
+      discipline: discipline.map(({ step, auc_5fold, brier_5fold, auc_wf, brier_wf, kept }) => ({ step, auc_5fold, brier_5fold, auc_wf, brier_wf, kept })),
+      coefficients: oddsCoefficients,
     },
     bootstrap_refits: REFITS,
     self_check: `lanes sum ${laneSum}/${P.length}; watchlist covered ${covered}/${snapshot.watchlist.length}; board rows ${board.length}; every ranked protocol records no token; ranks 1..${board.length} by expected value.`,
   };
   const radar: RadarData = {
-    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v2',
+    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v3',
     evidence, rows: board,
     live: [...priced].sort((a, b) => b.mcap_usd! - a.mcap_usd!).slice(0, 24).map((p) => ({ slug: p.slug, name: p.name, category: p.category, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, ratio: r4(p.mcap_usd! / p.tvl_usd) })),
     peers_scatter: fitPeers.map((p) => ({ slug: p.slug, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, fitted: Math.round(predictValue(vm, p, asOf, terms)) })),

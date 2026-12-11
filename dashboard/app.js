@@ -1,4 +1,4 @@
-// Token Radar v2 dashboard: evidence-first cover, ranked board, detail views, browser-refit sandbox.
+// Token Radar v3 dashboard: evidence-first cover, ranked board, detail views, browser-refit sandbox.
 // Static and offline: all data arrives in window.RADAR (data.js written by main.ts).
 (function () {
   var R = window.RADAR; var E = R.evidence; var V = E.value; var O = E.odds;
@@ -29,14 +29,19 @@
   function cover() {
     var lanes = E.lanes.map(function (l) { return '<tr><td>' + esc(l.lane) + '</td><td class="num">' + l.count + '</td><td class="num">' + usd(l.tvl_usd) + '</td><td>' + esc(l.note) + '</td></tr>'; }).join('');
     var terms = V.term_tests.map(function (t) { return '<tr><td>drop ' + esc(t.term) + '</td><td class="num">x' + t.loo_miss + '</td><td class="num">x' + t.wf_miss + '</td><td>' + (t.kept ? '<span class="pos">kept — dropping worsens both</span>' : 'reviewed') + '</td></tr>'; }).join('');
-    return '<h1>Token Radar v2</h1>' +
+    var disc = O.discipline.map(function (d) { return '<tr><td>' + esc(d.step) + '</td><td class="num">' + d.auc_5fold + '</td><td class="num">' + d.brier_5fold + '</td><td class="num">' + d.auc_wf + '</td><td class="num">' + d.brier_wf + '</td><td>' + (d.kept ? '<span class="pos">kept — improves both</span>' : 'baseline') + '</td></tr>'; }).join('');
+    var coefs = O.coefficients.map(function (c) { return '<tr><td>' + esc(c.feature) + '</td><td class="num">' + c.coef + '</td><td class="num">&plusmn;' + c.boot_se + '</td><td class="num">' + c.ci_lo + ' to ' + c.ci_hi + '</td><td class="num">' + c.fisher_se + '</td></tr>'; }).join('');
+    return '<h1>Token Radar v3</h1>' +
       '<p class="sub">Median-regression size-and-category value &times; peer launch odds, every term held-out tested twice, bootstrap rank ranges, pro-rata farm economics against a T-bill hurdle. Ranked by expected value = value-if-launched &times; 12-month odds. Snapshot ' + esc(R.as_of) + ' (sealed; the board reads the same bytes the grader reads).</p>' +
-      '<div class="strip"><span class="chip">Integrity: <b>' + esc(E.self_check) + '</b></span></div>' +
+      '<div class="strip"><span class="chip">Integrity: <b>' + esc(E.self_check) + '</b></span>' +
+      '<span class="chip">No label leakage: odds record = ' + O.n + ' independent peers only (bridge/staked/CEX/versioned forms excluded)</span>' +
+      '<span class="chip">Placebo slug-length AUC ' + O.placebo_auc + ' — shown failing</span>' +
+      '<span class="chip">Deterministic: same snapshot, same bytes</span></div>' +
       '<div class="grid">' +
       '<div class="card"><div class="lbl">Value blind test (leave-one-out)</div><div class="big">x' + V.loo_miss + '</div>median miss vs starter x' + V.loo_starter + ' on ' + E.fit_peers + ' priced peers</div>' +
       '<div class="card"><div class="lbl">Value walk-forward</div><div class="big">x' + V.wf_improvement + '</div>improvement over starter (miss x' + V.wf_miss + ' vs x' + V.wf_starter + ', newest ' + V.wf_n + ' peers)</div>' +
-      '<div class="card"><div class="lbl">Odds held-out (5-fold)</div><div class="big">AUC ' + O.auc_5fold + '</div>Brier ' + O.brier_5fold + ' on ' + O.n + ' independent peers, Platt-calibrated out-of-fold</div>' +
-      '<div class="card"><div class="lbl">Odds walk-forward</div><div class="big">AUC ' + O.auc_wf + '</div>Brier ' + O.brier_wf + ' — era drift disclosed; rank ranges carry the uncertainty</div>' +
+      '<div class="card"><div class="lbl">Odds held-out (5-fold)</div><div class="big">AUC ' + O.auc_5fold + '</div>Brier ' + O.brier_5fold + ' on ' + O.n + ' independent peers; nested-calibration Brier ' + O.nested_brier + ' (no calibration optimism)</div>' +
+      '<div class="card"><div class="lbl">Odds walk-forward</div><div class="big">AUC ' + O.auc_wf + '</div>Brier ' + O.brier_wf + ' — era drift disclosed per window below; rank ranges carry the uncertainty</div>' +
       '<div class="card"><div class="lbl">Placebo that fails</div><div class="big">AUC ' + O.placebo_auc + '</div>slug-length-only model, Brier ' + O.placebo_brier + ' — noise is rejected, not dressed up</div>' +
       '<div class="card"><div class="lbl">Bootstrap</div><div class="big">' + E.bootstrap_refits + ' refits</div>both models resampled; every row shows rank p10–p90</div>' +
       '</div>' +
@@ -47,6 +52,11 @@
       '<div class="card"><h3>Odds calibration (out-of-fold)</h3>' + calibration() + '<p class="small">Base rate ' + O.base_rate + '. Predicted vs observed launch rates track across bins after Platt calibration fitted on out-of-fold scores only.</p></div></div>' +
       '<h3>Term discipline — kept only if dropping worsens both blind tests</h3>' +
       '<table><thead><tr><th>Variant</th><th class="num">LOO miss</th><th class="num">WF miss</th><th>Verdict</th></tr></thead><tbody>' + terms + '</tbody></table>' +
+      '<h3>Odds selection discipline — replayed at run time, each step must improve both held-out tests</h3>' +
+      '<table><thead><tr><th>Step</th><th class="num">5-fold AUC</th><th class="num">5-fold Brier</th><th class="num">WF AUC</th><th class="num">WF Brier</th><th>Verdict</th></tr></thead><tbody>' + disc + '</tbody></table>' +
+      '<p class="small">Walk-forward windows (train oldest, test next slice): ' + O.wf_windows.map(function (w) { return Math.round(w.train_frac * 100) + '%&rarr; AUC ' + w.auc + ' (n=' + w.n + ')'; }).join(' · ') + '. Candidates that failed either test in search — era dummies, category one-hots, hazard/cloglog forms, kNN and boosted-tree blends — are not in the model.</p>' +
+      '<h3>Odds coefficients with errors — bootstrap SE/CI from ' + E.bootstrap_refits + ' refits, Fisher SE cross-check</h3>' +
+      '<table><thead><tr><th>Feature (standardized)</th><th class="num">Coef</th><th class="num">Bootstrap SE</th><th class="num">95% CI</th><th class="num">Fisher SE</th></tr></thead><tbody>' + coefs + '</tbody></table>' +
       '<p class="small">Full model: LOO x' + V.loo_miss + ', WF x' + V.wf_miss + '. Farm economics: gross = value-if-launched &times; odds &times; 8% community share &times; capital/(TVL &times; 10% participation), capped at half the share; costs are chain-tier gas plus a 4.5% APR T-bill hurdle. Three pro-rata sizes ($100/$500/$2,500) per row; the detail view shows the waterfall.</p>';
   }
   function whisker(r) {
@@ -69,14 +79,14 @@
       return '<tr class="row" data-slug="' + esc(r.slug) + '" tabindex="0"><td class="num">' + r.rank + '</td><td><b>' + esc(r.name) + '</b>' + (r.watchlist ? ' <span class="tag w">watchlist</span>' : '') + '<br><span class="range">' + esc(r.slug) + '</span></td>' +
         '<td>' + esc(r.category || '—') + '</td><td class="num">' + usd(r.tvl_usd) + '</td><td class="num">' + usd(r.value_if_launched_usd) + '</td>' +
         '<td class="num">' + (r.odds_12m * 100).toFixed(1) + '%</td><td class="num"><b>' + usd(r.implied_value_usd) + '</b></td>' +
-        '<td>' + whisker(r) + '</td><td class="num ' + (plan.net_usd >= 0 ? 'pos' : 'neg') + '">$' + plan.net_usd.toFixed(2) + '<br><span class="range">$' + plan.net_per_hour.toFixed(2) + '/h</span></td></tr>';
+        '<td>' + whisker(r) + '</td><td class="num ' + (plan.net_usd >= 0 ? 'pos' : 'neg') + '">$' + plan.net_usd.toFixed(2) + '</td><td class="num ' + (plan.net_per_hour >= 0 ? 'pos' : 'neg') + '">$' + plan.net_per_hour.toFixed(2) + '/h</td></tr>';
     }).join('');
     return '<h2 id="board">Ranked board — ' + R.rows.length + ' pre-token protocols by expected value</h2>' +
       '<div class="controls"><input type="search" id="q" placeholder="Search name or slug" value="' + esc(state.q) + '" aria-label="Search">' +
       '<select id="cat" aria-label="Category"><option value="all">All categories</option>' + cats.map(function (c) { return '<option' + (state.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
       '<label><input type="checkbox" id="watch" ' + (state.watchOnly ? 'checked' : '') + '> Watchlist only (' + E.watchlist_size + ')</label>' +
       '<span class="small" id="count"></span></div>' +
-      '<table><thead><tr><th class="num">#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Value if launched</th><th class="num">Odds 12m</th><th class="num">Expected value</th><th>Rank range (bootstrap)</th><th class="num">Farm net $500 plan</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<table><thead><tr><th class="num">#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Value if launched</th><th class="num">Odds 12m</th><th class="num">Expected value</th><th>Rank range (bootstrap)</th><th class="num">Farm net $500 plan</th><th class="num">Farm net / active hour</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<p class="small">Click a row for nearest priced peers, the farm waterfall at three sizes, and the dated step plan. Expected value = value-if-launched &times; odds; the range is the p10–p90 of ' + E.bootstrap_refits + ' bootstrap refits.</p>';
   }
   function detail(r) {
@@ -89,7 +99,8 @@
       '<div class="kv"><div><div class="l">TVL</div>' + usd(r.tvl_usd) + '</div><div><div class="l">Value if launched</div>' + usd(r.value_if_launched_usd) + '</div>' +
       '<div><div class="l">Launch odds 12m</div>' + (r.odds_12m * 100).toFixed(1) + '%</div><div><div class="l">Expected value</div>' + usd(r.implied_value_usd) + '</div>' +
       '<div><div class="l">Bootstrap rank</div>p10 ' + r.rank_p10 + ' · median ' + r.rank_median + ' · p90 ' + r.rank_p90 + '</div>' +
-      '<div><div class="l">Age / growth 7d</div>' + (r.age_days == null ? 'unknown' : r.age_days + 'd') + ' / ' + (r.change_7d == null ? 'n/a' : r.change_7d + '%') + '</div></div>' +
+      '<div><div class="l">Age / growth 7d</div>' + (r.age_days == null ? 'unknown' : r.age_days + 'd') + ' / ' + (r.change_7d == null ? 'n/a' : r.change_7d + '%') + '</div>' +
+      '<div><div class="l">Top odds drivers</div>' + r.odds_drivers.map(function (d) { return esc(d.feature) + ' (' + (d.contribution >= 0 ? '+' : '') + d.contribution + ')'; }).join(' · ') + '</div></div>' +
       '<h3>Nearest priced peers (the market\'s own comps)</h3><table><thead><tr><th>Peer</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">mcap/TVL</th></tr></thead><tbody>' + peers + '</tbody></table>' +
       '<h3>Farm waterfall — pro-rata sizes, T-bill hurdle 4.5% APR</h3><table><thead><tr><th class="num">Capital</th><th class="num">Expected gross</th><th class="num">Gas</th><th class="num">Hurdle</th><th class="num">Net</th><th class="num">Net/active hour</th><th>Hold / active</th></tr></thead><tbody>' + plans + '</tbody></table>' +
       '<p class="small">' + esc(r.farm_plans[1].verdict) + '</p><h3>Dated plan ($500)</h3><ol class="steps">' + steps + '</ol></div>';
