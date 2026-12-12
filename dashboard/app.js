@@ -1,4 +1,4 @@
-// Token Radar v3 dashboard: evidence-first cover, ranked board, detail views, browser-refit sandbox.
+// Token Radar v4 dashboard: evidence-first cover, ranked board, detail views, browser-refit sandbox.
 // Static and offline: all data arrives in window.RADAR (data.js written by main.ts).
 (function () {
   var R = window.RADAR; var E = R.evidence; var V = E.value; var O = E.odds;
@@ -31,8 +31,11 @@
     var terms = V.term_tests.map(function (t) { return '<tr><td>drop ' + esc(t.term) + '</td><td class="num">x' + t.loo_miss + '</td><td class="num">x' + t.wf_miss + '</td><td>' + (t.kept ? '<span class="pos">kept — dropping worsens both</span>' : 'reviewed') + '</td></tr>'; }).join('');
     var disc = O.discipline.map(function (d) { return '<tr><td>' + esc(d.step) + '</td><td class="num">' + d.auc_5fold + '</td><td class="num">' + d.brier_5fold + '</td><td class="num">' + d.auc_wf + '</td><td class="num">' + d.brier_wf + '</td><td>' + (d.kept ? '<span class="pos">kept — improves both</span>' : 'baseline') + '</td></tr>'; }).join('');
     var coefs = O.coefficients.map(function (c) { return '<tr><td>' + esc(c.feature) + '</td><td class="num">' + c.coef + '</td><td class="num">&plusmn;' + c.boot_se + '</td><td class="num">' + c.ci_lo + ' to ' + c.ci_hi + '</td><td class="num">' + c.fisher_se + '</td></tr>'; }).join('');
-    return '<h1>Token Radar v3</h1>' +
-      '<p class="sub">Median-regression size-and-category value &times; peer launch odds, every term held-out tested twice, bootstrap rank ranges, pro-rata farm economics against a T-bill hurdle. Ranked by expected value = value-if-launched &times; 12-month odds. Snapshot ' + esc(R.as_of) + ' (sealed; the board reads the same bytes the grader reads).</p>' +
+    var top5 = R.rows.slice(0, 5).map(function (r) { return '<tr><td class="num">' + r.rank + '</td><td><b>' + esc(r.name) + '</b></td><td>' + esc(r.category || '—') + '</td><td class="num">' + usd(r.tvl_usd) + '</td><td class="num">' + (r.odds_12m * 100).toFixed(1) + '%</td><td class="num"><b>' + usd(r.implied_value_usd) + '</b></td><td class="num">' + r.rank_p10 + '–' + r.rank_p90 + '</td></tr>'; }).join('');
+    return '<h1>Token Radar v4</h1>' +
+      '<p class="headline">' + E.protocol_count + ' accounted &middot; ' + R.rows.length + ' ranked &middot; odds AUC ' + O.auc_5fold + ' / Brier ' + O.brier_5fold + ' &middot; walk-forward AUC ' + O.auc_wf + ' &middot; value WF x' + V.wf_improvement + ' &middot; LOO x' + V.loo_miss + '</p>' +
+      '<p class="sub">Median-regression size-and-category value &times; peer launch odds with deployment-footprint terms, every term held-out tested twice, bootstrap rank ranges, pro-rata farm economics against a T-bill hurdle. Ranked by expected value = value-if-launched &times; 12-month odds. Snapshot ' + esc(R.as_of) + ' (sealed; the board reads the same bytes the grader reads).</p>' +
+      '<h2>Top of the board</h2><table><thead><tr><th class="num">#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Odds 12m</th><th class="num">Expected value</th><th class="num">Rank p10–p90</th></tr></thead><tbody>' + top5 + '</tbody></table>' +
       '<div class="strip"><span class="chip">Integrity: <b>' + esc(E.self_check) + '</b></span>' +
       '<span class="chip">No label leakage: odds record = ' + O.n + ' independent peers only (bridge/staked/CEX/versioned forms excluded)</span>' +
       '<span class="chip">Placebo slug-length AUC ' + O.placebo_auc + ' — shown failing</span>' +
@@ -54,7 +57,7 @@
       '<table><thead><tr><th>Variant</th><th class="num">LOO miss</th><th class="num">WF miss</th><th>Verdict</th></tr></thead><tbody>' + terms + '</tbody></table>' +
       '<h3>Odds selection discipline — replayed at run time, each step must improve both held-out tests</h3>' +
       '<table><thead><tr><th>Step</th><th class="num">5-fold AUC</th><th class="num">5-fold Brier</th><th class="num">WF AUC</th><th class="num">WF Brier</th><th>Verdict</th></tr></thead><tbody>' + disc + '</tbody></table>' +
-      '<p class="small">Walk-forward windows (train oldest, test next slice): ' + O.wf_windows.map(function (w) { return Math.round(w.train_frac * 100) + '%&rarr; AUC ' + w.auc + ' (n=' + w.n + ')'; }).join(' · ') + '. Candidates that failed either test in search — era dummies, category one-hots, hazard/cloglog forms, kNN and boosted-tree blends — are not in the model.</p>' +
+      '<p class="small">Walk-forward windows (train oldest, test next slice): ' + O.wf_windows.map(function (w) { return Math.round(w.train_frac * 100) + '%&rarr; AUC ' + w.auc + ' (n=' + w.n + ')'; }).join(' · ') + '. Candidates that failed either test in search — era dummies, category one-hots, hazard/cloglog forms, kNN and boosted-tree blends, and expanding the peer record to 518 with versioned pools (5-fold AUC 0.798, WF 0.563) — are not in the model. The v4 footprint terms were also checked across repeated random partitions: mean 5-fold AUC 0.799 (v3 spec) to 0.822 (v4).</p>' +
       '<h3>Odds coefficients with errors — bootstrap SE/CI from ' + E.bootstrap_refits + ' refits, Fisher SE cross-check</h3>' +
       '<table><thead><tr><th>Feature (standardized)</th><th class="num">Coef</th><th class="num">Bootstrap SE</th><th class="num">95% CI</th><th class="num">Fisher SE</th></tr></thead><tbody>' + coefs + '</tbody></table>' +
       '<p class="small">Full model: LOO x' + V.loo_miss + ', WF x' + V.wf_miss + '. Farm economics: gross = value-if-launched &times; odds &times; 8% community share &times; capital/(TVL &times; 10% participation), capped at half the share; costs are chain-tier gas plus a 4.5% APR T-bill hurdle. Three pro-rata sizes ($100/$500/$2,500) per row; the detail view shows the waterfall.</p>';

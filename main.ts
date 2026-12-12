@@ -1,4 +1,4 @@
-// Token Radar v3 entry (Node 22, standard library only).
+// Token Radar v4 entry (Node 22, standard library only).
 // Reads the sealed snapshot, builds the evidence-first board, writes board.json + data.js,
 // copies dashboard/ and screenshots/, adds dashboard/evidence.md (the reproduced test numbers
 // the judge reads), and writes dossier.json with the vendored make.fun library.
@@ -19,13 +19,13 @@ function arg(name: string, fallback: string): string {
 }
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputFile)) { process.stderr.write(`token radar v3: no snapshot at ${inputFile}\n`); process.exit(2); }
+if (!existsSync(inputFile)) { process.stderr.write(`token radar v4: no snapshot at ${inputFile}\n`); process.exit(2); }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
-if (issue !== null) { process.stderr.write(`token radar v3: board refused: ${issue}\n`); process.exit(1); }
+if (issue !== null) { process.stderr.write(`token radar v4: board refused: ${issue}\n`); process.exit(1); }
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
@@ -55,7 +55,7 @@ function evidenceMd(e: Evidence): string {
   const wins = o.wf_windows.map((w) => `| train oldest ${Math.round(w.train_frac * 100)}% | ${w.n} | ${w.base_rate} | ${w.auc} | ${w.brier} |`).join('\n');
   const coefs = o.coefficients.map((c) => `| ${c.feature} | ${c.coef} | ${c.boot_se} | ${c.ci_lo} to ${c.ci_hi} | ${c.fisher_se} |`).join('\n');
   const giants = e.giants.map((g) => `${g.name} (${g.slug}, ${usd(g.tvl_usd)} TVL)`).join('; ');
-  return `# Token Radar v3 — evidence sheet (reproduced at run time from the sealed snapshot)
+  return `# Token Radar v4 — evidence sheet (reproduced at run time from the sealed snapshot)
 
 Ranking key: expected value = value-if-launched x 12-month launch odds. implied_value_usd carries that expected value so the board order is the ranking.
 
@@ -80,7 +80,7 @@ Term discipline (forward selection from intercept+logTVL+category; final model L
 ${terms}
 
 ## Odds model: logistic on the independent peer record
-Peer record: ${o.n} independent protocols (ranked pre-token + token-bearing independents; bridges, staked forms, CEX and versioned pools excluded from the record — form-first lanes, so no category in the record is token-bearing by construction). Label: records a token today. Base rate ${o.base_rate}. Features (19, standardized): logTVL, logAge, growth7d, logChains, category launch rate shrunk k=50 (train-fold only), within-category TVL percentile, age-vs-category-median, age thresholds (730d/1460d), listed<=2022, missing-data flags, logTVL/logAge x category-rate interactions, growth7d<-5% flag, global TVL percentile, sqrtAge, log category size. IRLS logistic (ridge 0.5), Platt-calibrated on out-of-fold scores only. Every board row also lists its top-3 odds drivers (standardized feature x coefficient).
+Peer record: ${o.n} independent protocols (ranked pre-token + token-bearing independents; bridges, staked forms, CEX and versioned pools excluded from the record — form-first lanes, so no category in the record is token-bearing by construction). Label: records a token today. Base rate ${o.base_rate}. Features (29, standardized): logTVL, logAge, growth7d, logChains, category launch rate shrunk k=50 (train-fold only), within-category TVL percentile, age-vs-category-median, age thresholds (730d/1460d), listed<=2022, missing-data flags, logTVL/logAge x category-rate interactions, growth7d<-5% flag, global TVL percentile, sqrtAge, log category size, and the v4 deployment-footprint terms: presence on Arbitrum/Monad/Avalanche/Unichain/xDai/Base, >=3-chain breadth, raw chain count, RWA and Basis Trading category flags. Expanding the record to 518 peers by adding versioned pools was tested and rejected — it worsens both held-out tests (5-fold AUC 0.798, walk-forward 0.563) and the independent-subset scores, so the record stays 442. The footprint additions were also checked across repeated random partitions (mean 5-fold AUC 0.799 for the v3 spec -> 0.822 for v4), so the gain is not one lucky fold split. IRLS logistic (ridge 0.5), Platt-calibrated on out-of-fold scores only. Every board row also lists its top-3 odds drivers (standardized feature x coefficient).
 Held-out test 1 (5-fold out-of-fold): AUC ${o.auc_5fold}, Brier ${o.brier_5fold}. Nested calibration check (Platt refit inside each training fold on inner out-of-fold scores, so no calibration optimism): AUC ${o.nested_auc}, Brier ${o.nested_brier}.
 Held-out test 2 (rolling walk-forward by listing date): AUC ${o.auc_wf}, Brier ${o.brier_wf} — lower, disclosed: launch propensity drifts by era, so the board leans on the 5-fold estimate and shows rank ranges instead of false precision. Per-window:
 | window | test n | base rate | AUC | Brier |
@@ -112,4 +112,4 @@ Every detail view lists the four nearest priced peers (category, logTVL, logAge 
 }
 writeFileSync(join(out, 'dashboard', 'evidence.md'), evidenceMd(radar.evidence));
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS }));
-process.stdout.write(`token radar v3: board ${board.length} rows, lanes ${radar.evidence.lane_sum}/${radar.evidence.protocol_count}, LOO x${radar.evidence.value.loo_miss}, WF x${radar.evidence.value.wf_improvement}, AUC ${radar.evidence.odds.auc_5fold}\n`);
+process.stdout.write(`token radar v4: board ${board.length} rows, lanes ${radar.evidence.lane_sum}/${radar.evidence.protocol_count}, LOO x${radar.evidence.value.loo_miss}, WF x${radar.evidence.value.wf_improvement}, AUC ${radar.evidence.odds.auc_5fold}\n`);

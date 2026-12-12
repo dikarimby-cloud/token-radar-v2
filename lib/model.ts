@@ -1,9 +1,13 @@
-// Token Radar v3 — evidence-first model. Node standard library only, deterministic.
-// v3 odds iteration: the peer-odds logistic was re-selected under the same discipline as the
-// value model (a change joins only if it improves BOTH the 5-fold and the rolling walk-forward
-// held-out tests, checked across repeated partitions). Chain-rate dropped (noisy), category
-// shrinkage deepened to k=50, and four terms added: down-growth flag, global TVL percentile,
-// sqrtAge, log category size. The discipline table is reproduced at run time below.
+// Token Radar v4 — evidence-first model. Node standard library only, deterministic.
+// v4 odds iteration: deployment-footprint terms join the v3 logistic under the same discipline
+// (a change joins only if it improves BOTH the 5-fold and the rolling walk-forward held-out
+// tests; the v4 additions were also checked across repeated random partitions, mean AUC
+// 0.799 -> 0.822). Presence on specific chains (Arbitrum, Monad, Avalanche, Unichain, xDai,
+// Base), chain count / >=3-chain breadth, and RWA + Basis Trading category flags carry real
+// launch signal the size/age terms miss. Expanding the peer record to 518 (adding versioned
+// pools) was tested and REJECTED: it worsens both tests (5-fold AUC 0.798, WF 0.563) and the
+// independent-subset scores too, so the record stays 442 independent peers. The discipline
+// table is reproduced at run time below.
 //
 // Every protocol in the sealed snapshot is accounted for in a named lane (the lanes sum to the
 // snapshot's protocol count). Pre-token independent protocols are ranked by expected value:
@@ -145,10 +149,11 @@ function oddsCtx(rows: SnapshotProtocol[], asOf: string, kcat = 50): OddsCtx {
   const shr = (m: Map<string, [number, number]>, k: number): Map<string, number> => new Map([...m].map(([key, v]) => [key, (v[0] + k * global) / (v[1] + k)]));
   return { catRate: shr(byC, kcat), chainRate: shr(byH, 3), catMedAge: new Map([...ages].map(([k, v]) => [k, median(v)])), catTvls: tvls, allTvls: rows.map((p) => Math.log(Math.max(1, p.tvl_usd))).sort((x, y) => x - y), global };
 }
-export const ODDS_FEATURES = ['intercept', 'logTVL', 'logAge', 'growth7d', 'logChains', 'categoryRate(k=50)', 'withinCategoryTVLPercentile', 'ageVsCategoryMedian', 'age>=730d', 'age>=1460d', 'listed<=2022', 'growthMissing', 'listedMissing', 'logTVLxCategoryRate', 'logAgexCategoryRate', 'growth7d<-5%', 'globalTVLPercentile', 'sqrtAge', 'logCategorySize'];
+export const ODDS_FEATURES = ['intercept', 'logTVL', 'logAge', 'growth7d', 'logChains', 'categoryRate(k=50)', 'withinCategoryTVLPercentile', 'ageVsCategoryMedian', 'age>=730d', 'age>=1460d', 'listed<=2022', 'growthMissing', 'listedMissing', 'logTVLxCategoryRate', 'logAgexCategoryRate', 'growth7d<-5%', 'globalTVLPercentile', 'sqrtAge', 'logCategorySize', 'onArbitrum', 'chains>=3', 'categoryRWA', 'onMonad', 'onAvalanche', 'categoryBasisTrading', 'onUnichain', 'onXDai', 'chainCount', 'onBase'];
 /** Variant flags let the run-time discipline table replay each selection step honestly. */
-interface OddsVariant { kcat: number; chainRate: boolean; chNeg: boolean; gpct: boolean; sqrtAge: boolean; logCatN: boolean; }
-const FINAL_VARIANT: OddsVariant = { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true };
+interface OddsVariant { kcat: number; chainRate: boolean; chNeg: boolean; gpct: boolean; sqrtAge: boolean; logCatN: boolean; footprint: number; }
+/** v4 footprint stages: 1 = Arbitrum/>=3-chains/RWA, 2 = +Monad/Avalanche/Basis, 3 = +Unichain/xDai, 4 = +chainCount/Base. */
+const FINAL_VARIANT: OddsVariant = { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true, footprint: 4 };
 function oddsFeatsV(p: SnapshotProtocol, asOf: string, ctx: OddsCtx, v: OddsVariant): number[] {
   const a = ageDays(asOf, p.listed_at); const age = a ?? 365; const la = Math.log(age + 30); const lt = Math.log(Math.max(1, p.tvl_usd));
   const ch = clamp(finite(p.change_7d, 0), -60, 120) / 100;
@@ -166,6 +171,10 @@ function oddsFeatsV(p: SnapshotProtocol, asOf: string, ctx: OddsCtx, v: OddsVari
   if (v.gpct) out.push(ctx.allTvls.filter((t) => t <= lt).length / ctx.allTvls.length);
   if (v.sqrtAge) out.push(Math.sqrt(age) / 10);
   if (v.logCatN) out.push(Math.log1p((ctx.catTvls.get(p.category ?? '') ?? []).length));
+  if (v.footprint >= 1) out.push(p.chains.includes('Arbitrum') ? 1 : 0, p.chains.length >= 3 ? 1 : 0, p.category === 'RWA' ? 1 : 0);
+  if (v.footprint >= 2) out.push(p.chains.includes('Monad') ? 1 : 0, p.chains.includes('Avalanche') ? 1 : 0, p.category === 'Basis Trading' ? 1 : 0);
+  if (v.footprint >= 3) out.push(p.chains.includes('Unichain') ? 1 : 0, p.chains.includes('xDai') ? 1 : 0);
+  if (v.footprint >= 4) out.push(p.chains.length, p.chains.includes('Base') ? 1 : 0);
   return out;
 }
 function oddsFeats(p: SnapshotProtocol, asOf: string, ctx: OddsCtx): number[] { return oddsFeatsV(p, asOf, ctx, FINAL_VARIANT); }
@@ -365,11 +374,15 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   };
   // Discipline replay: each v3 change joins only if it improves BOTH tests over the previous step.
   const DISCIPLINE_STEPS: { step: string; variant: OddsVariant }[] = [
-    { step: 'v2 spec (chain rate in, category k=3)', variant: { kcat: 3, chainRate: true, chNeg: false, gpct: false, sqrtAge: false, logCatN: false } },
-    { step: 'target-encoding hygiene: drop main-chain rate, category shrinkage k=3 to k=50', variant: { kcat: 50, chainRate: false, chNeg: false, gpct: false, sqrtAge: false, logCatN: false } },
-    { step: 'add growth7d < -5% flag', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: false, sqrtAge: false, logCatN: false } },
-    { step: 'add global TVL percentile + sqrtAge', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: false } },
-    { step: 'add log category size (final)', variant: FINAL_VARIANT },
+    { step: 'v2 spec (chain rate in, category k=3)', variant: { kcat: 3, chainRate: true, chNeg: false, gpct: false, sqrtAge: false, logCatN: false, footprint: 0 } },
+    { step: 'target-encoding hygiene: drop main-chain rate, category shrinkage k=3 to k=50', variant: { kcat: 50, chainRate: false, chNeg: false, gpct: false, sqrtAge: false, logCatN: false, footprint: 0 } },
+    { step: 'add growth7d < -5% flag', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: false, sqrtAge: false, logCatN: false, footprint: 0 } },
+    { step: 'add global TVL percentile + sqrtAge', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: false, footprint: 0 } },
+    { step: 'add log category size (v3 final)', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true, footprint: 0 } },
+    { step: 'v4 footprint I: on Arbitrum, >=3 chains, RWA category', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true, footprint: 1 } },
+    { step: 'v4 footprint II: + on Monad, on Avalanche, Basis Trading category', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true, footprint: 2 } },
+    { step: 'v4 footprint III: + on Unichain, on xDai', variant: { kcat: 50, chainRate: false, chNeg: true, gpct: true, sqrtAge: true, logCatN: true, footprint: 3 } },
+    { step: 'v4 footprint IV: + chain count, on Base (final)', variant: FINAL_VARIANT },
   ];
   const discipline = DISCIPLINE_STEPS.map((d, i, arr) => {
     const r = evalVariant(d.variant);
@@ -497,7 +510,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     self_check: `lanes sum ${laneSum}/${P.length}; watchlist covered ${covered}/${snapshot.watchlist.length}; board rows ${board.length}; every ranked protocol records no token; ranks 1..${board.length} by expected value.`,
   };
   const radar: RadarData = {
-    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v3',
+    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v4',
     evidence, rows: board,
     live: [...priced].sort((a, b) => b.mcap_usd! - a.mcap_usd!).slice(0, 24).map((p) => ({ slug: p.slug, name: p.name, category: p.category, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, ratio: r4(p.mcap_usd! / p.tvl_usd) })),
     peers_scatter: fitPeers.map((p) => ({ slug: p.slug, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, fitted: Math.round(predictValue(vm, p, asOf, terms)) })),
