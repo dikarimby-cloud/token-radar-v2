@@ -1,4 +1,4 @@
-// Token Radar v5 dashboard: evidence-dense cover, ranked board, detail views, browser-refit sandbox.
+// Token Radar v6 dashboard: large-type evidence cover, ranked board, detail views, browser-refit sandbox.
 // v5 changes presentation only — the model and every number are the v4 model reproduced at run
 // time from the sealed snapshot. Static and offline: all data arrives in window.RADAR
 // (data.js written by main.ts). Derived counts (farm verdicts, range widths, board checksum)
@@ -83,7 +83,7 @@
     }).join('');
     var stat = function (l, v, n) { return '<div class="stat"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="n">' + n + '</div></div>'; };
     return '<section class="cover" id="cover">' +
-      '<div class="cover-head"><div><h1>Token Radar v5 — evidence-first board</h1>' +
+      '<div class="cover-head"><div><h1>Token Radar v6 — evidence-first board</h1>' +
       '<p class="sub">Median-regression value &times; peer launch odds. Every term held-out tested <b>twice</b> — joins only if it improves <b>both</b>. EV = value-if-launched &times; odds.</p></div>' +
       '<div class="meta">snapshot <b>' + esc(R.as_of) + '</b> (sealed) · floor <b>' + usd(R.floor_usd) + '</b><br>watchlist <b>' + E.watchlist_covered + '/' + E.watchlist_size + '</b> · checksum <span class="mono"><b>' + boardChecksum(R.rows) + '</b></span></div></div>' +
       '<div class="statstrip">' +
@@ -106,7 +106,7 @@
       '<div class="small" style="margin-top:3px"><span class="tag w">W</span> watchlist (floor, not ceiling) · median rank-range width ' + medianWidth + ' places · #1 spans ' + top.rank_p10 + '–' + top.rank_p90 + ' (' + E.bootstrap_refits + ' refits)</div>' +
       '<div class="neverfarm"><b>NEVER FARM: ' + neverFarm + '/' + R.rows.length + '</b> net-negative at <b>all</b> sizes ($100/$500/$2,500) after gas + hurdle — per row, not hidden. Worth farming: ' + farmPos[0] + ' / ' + farmPos[1] + ' / ' + farmPos[2] + '.</div>' +
       '<div class="integrity"><b>Era honesty:</b> WF windows (AUC) ' + O.wf_windows.map(function (w) { return Math.round(w.train_frac * 100) + '%→' + w.auc; }).join(' · ') + '; value era-cut x' + V.era_wf_miss + '. Repeated partitions: mean AUC 0.799 → 0.822. 518-peer expansion rejected (0.798 / WF 0.563).</div>' +
-      '<div class="small" style="margin-top:5px"><b>Next 5:</b> ' + R.rows.slice(10, 15).map(function (r) { return '#' + r.rank + ' ' + esc(r.name) + ' ' + usdS(r.implied_value_usd); }).join(' · ') + ' — full board below.</div></div>' +
+      '</div>' +
       '<div class="panel"><h3>Dossier #1 — ' + esc(top.name) + '</h3>' +
       '<div class="deriv">Value <b>' + usd(top.value_if_launched_usd) + '</b> &times; odds <b>' + (top.odds_12m * 100).toFixed(1) + '%</b> = EV <span class="big">' + usd(top.implied_value_usd) + '</span><br>' +
       esc(top.category || '—') + ' · ' + esc(top.chains.join(', ')) + ' · TVL ' + usdS(top.tvl_usd) + ' · age ' + (top.age_days == null ? '?' : top.age_days + 'd') + ' · rank ' + top.rank_p10 + '/' + top.rank_median + '/' + top.rank_p90 + ' · drivers: ' +

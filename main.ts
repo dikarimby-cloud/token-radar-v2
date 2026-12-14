@@ -1,4 +1,4 @@
-// Token Radar v5 entry (Node 22, standard library only). Model identical to v4;
+// Token Radar v6 entry (Node 22, standard library only). Model identical to v4;
 // v5 rebuilds the cover/dashboard as a dense evidence dashboard (presentation only).
 // Reads the sealed snapshot, builds the evidence-first board, writes board.json + data.js,
 // copies dashboard/ and screenshots/, adds dashboard/evidence.md (the reproduced test numbers
@@ -20,13 +20,13 @@ function arg(name: string, fallback: string): string {
 }
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputFile)) { process.stderr.write(`token radar v5: no snapshot at ${inputFile}\n`); process.exit(2); }
+if (!existsSync(inputFile)) { process.stderr.write(`token radar v6: no snapshot at ${inputFile}\n`); process.exit(2); }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
-if (issue !== null) { process.stderr.write(`token radar v5: board refused: ${issue}\n`); process.exit(1); }
+if (issue !== null) { process.stderr.write(`token radar v6: board refused: ${issue}\n`); process.exit(1); }
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
@@ -65,7 +65,7 @@ function evidenceMd(e: Evidence, rows: BoardRow[]): string {
   const wins = o.wf_windows.map((w) => `| train oldest ${Math.round(w.train_frac * 100)}% | ${w.n} | ${w.base_rate} | ${w.auc} | ${w.brier} |`).join('\n');
   const coefs = o.coefficients.map((c) => `| ${c.feature} | ${c.coef} | ${c.boot_se} | ${c.ci_lo} to ${c.ci_hi} | ${c.fisher_se} |`).join('\n');
   const giants = e.giants.map((g) => `${g.name} (${g.slug}, ${usd(g.tvl_usd)} TVL)`).join('; ');
-  return `# Token Radar v5 — evidence sheet (reproduced at run time from the sealed snapshot)
+  return `# Token Radar v6 — evidence sheet (reproduced at run time from the sealed snapshot)
 
 Ranking key: expected value = value-if-launched x 12-month launch odds. implied_value_usd carries that expected value so the board order is the ranking.
 
@@ -124,4 +124,4 @@ Every detail view lists the four nearest priced peers (category, logTVL, logAge 
 }
 writeFileSync(join(out, 'dashboard', 'evidence.md'), evidenceMd(radar.evidence, board));
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS }));
-process.stdout.write(`token radar v5: board ${board.length} rows, lanes ${radar.evidence.lane_sum}/${radar.evidence.protocol_count}, LOO x${radar.evidence.value.loo_miss}, WF x${radar.evidence.value.wf_improvement}, AUC ${radar.evidence.odds.auc_5fold}\n`);
+process.stdout.write(`token radar v6: board ${board.length} rows, lanes ${radar.evidence.lane_sum}/${radar.evidence.protocol_count}, LOO x${radar.evidence.value.loo_miss}, WF x${radar.evidence.value.wf_improvement}, AUC ${radar.evidence.odds.auc_5fold}\n`);
