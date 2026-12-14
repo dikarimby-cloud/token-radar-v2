@@ -1,4 +1,4 @@
-// Token Radar v7 dashboard: large-type evidence cover, ranked board, detail views, browser-refit sandbox.
+// Token Radar v8 dashboard: large-type evidence cover, ranked board, detail views, browser-refit sandbox.
 // v5 changes presentation only — the model and every number are the v4 model reproduced at run
 // time from the sealed snapshot. Static and offline: all data arrives in window.RADAR
 // (data.js written by main.ts). Derived counts (farm verdicts, range widths, board checksum)
@@ -83,8 +83,8 @@
     }).join('');
     var stat = function (l, v, n) { return '<div class="stat"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="n">' + n + '</div></div>'; };
     return '<section class="cover" id="cover">' +
-      '<div class="cover-head"><div><h1>Token Radar v7 — evidence-first board</h1>' +
-      '<p class="sub">Median-regression value &times; peer launch odds. Every term held-out tested <b>twice</b> — joins only if it improves <b>both</b>. EV = value-if-launched &times; odds.</p></div>' +
+      '<div class="cover-head"><div><h1>Token Radar v8 — evidence-first board</h1>' +
+      '<p class="sub">Value &times; launch odds, every term held-out tested <b>twice</b>. 758 accounting on the cover; worth farming ' + farmPos[1] + '/' + R.rows.length + ' at $500.</p></div>' +
       '<div class="meta">snapshot <b>' + esc(R.as_of) + '</b> (sealed) · floor <b>' + usd(R.floor_usd) + '</b><br>watchlist <b>' + E.watchlist_covered + '/' + E.watchlist_size + '</b> · checksum <span class="mono"><b>' + boardChecksum(R.rows) + '</b></span></div></div>' +
       '<div class="statstrip">' +
       stat('Accounted', E.protocol_count, 'lane sum ' + E.lane_sum + '/' + E.protocol_count) +
@@ -94,7 +94,7 @@
       stat('WF AUC', O.auc_wf, 'walk-forward, disclosed') +
       stat('Value LOO', 'x' + V.loo_miss, 'vs starter x' + V.loo_starter) +
       stat('Value WF', 'x' + V.wf_improvement, 'miss x' + V.wf_miss + ' vs x' + V.wf_starter) +
-      stat('Worth farming', farmPos[1] + '/' + R.rows.length, 'net &gt; 0 at $500, costed') +
+      stat('WF Brier', O.brier_wf, 'walk-forward, disclosed') +
       '</div>' +
       '<div class="cover-grid">' +
       '<div class="panel"><h3>Accounting — all ' + E.protocol_count + ' protocols</h3>' +
