@@ -1,9 +1,9 @@
-/* Token Radar v6 dashboard — light evidence-dense theme.
+/* Token Radar v7 dashboard — light evidence-dense theme.
    The cover section is sized to fill a 1280x800 frame exactly: headline stat
    strip, 758-lane accounting, ranked top-10 with farm verdicts, #1 dossier,
    value/odds term-discipline tables, integrity + checksum strip. Every number
    is rendered from window.RADAR (data.js written by main.ts) — nothing pasted. */
-:root{--bg:#f4f6f8;--panel:#ffffff;--panel2:#eef2f6;--ink:#14202c;--mut:#5b6b7a;--acc:#0b6bcb;--acc2:#0a7d4f;--warn:#b3261e;--amber:#9a6200;--line:#d7dee6;--band:#fdeceb}
+:root{--bg:#0d141c;--panel:#16212d;--panel2:#1d2b3a;--ink:#e8f0f7;--mut:#9db2c4;--acc:#4db2ff;--acc2:#2fd08c;--warn:#ff6b61;--amber:#ffb84d;--line:#2c3f52;--band:#3a1d22}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:var(--acc);color:#fff;padding:6px 10px;z-index:9}
@@ -48,18 +48,18 @@ th{color:var(--mut);font-weight:600;background:var(--panel2);font-size:10.5px;te
 .calbars{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:20px;margin-top:4px}
 .calbars .col{position:relative;height:100%}
 .calbars .bar{position:absolute;bottom:0;width:46%;border-radius:2px 2px 0 0}
-.calbars .bp{background:#b9d4ee;left:0}.calbars .bo{background:var(--acc2);right:0}
+.calbars .bp{background:#3d6ea5;left:0}.calbars .bo{background:var(--acc2);right:0}
 .callabels{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;font-size:9px;color:var(--mut);text-align:center}
 
 /* ---- board / detail / rest ---- */
 .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
-select,input[type=search]{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+select,input[type=search]{background:#16212d;color:var(--ink);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
 input[type=range]{accent-color:var(--acc)}
 button{background:var(--acc);color:#fff;border:0;border-radius:7px;padding:7px 13px;font-weight:600;cursor:pointer}
-button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
-tr.row{cursor:pointer}tr.row:hover{background:#eaf2fa}
+button.ghost{background:#16212d;color:var(--ink);border:1px solid var(--line)}
+tr.row{cursor:pointer}tr.row:hover{background:#1d2b3a}
 .range{color:var(--mut);font-size:11px}
-.whisker{display:inline-block;height:6px;background:#dbe6f2;border-radius:3px;position:relative;min-width:54px;vertical-align:middle}
+.whisker{display:inline-block;height:6px;background:#2c3f52;border-radius:3px;position:relative;min-width:54px;vertical-align:middle}
 .whisker i{position:absolute;top:0;height:6px;background:var(--acc);border-radius:3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
@@ -69,7 +69,7 @@ tr.row{cursor:pointer}tr.row:hover{background:#eaf2fa}
 .kv div{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
 .kv .l{color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.4px}
 ol.steps{margin:6px 0;padding-left:20px}ol.steps li{margin:4px 0;font-size:12px}
-svg{background:#fff;border:1px solid var(--line);border-radius:8px}
+svg{background:#16212d;border:1px solid var(--line);border-radius:8px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(max-width:900px){.cover-grid{grid-template-columns:1fr}.statstrip{grid-template-columns:repeat(4,1fr)}.cover-terms,.detail-grid{grid-template-columns:1fr}}
 /* v6 fit: keep the large-type cover inside the 1280x800 frame */

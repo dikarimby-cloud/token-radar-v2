@@ -1,4 +1,4 @@
-// Token Radar v6 — evidence-first model (model identical to v4; v5 rebuilds the cover/dashboard presentation only). Node standard library only, deterministic.
+// Token Radar v7 — evidence-first model (model identical to v4; v5 rebuilds the cover/dashboard presentation only). Node standard library only, deterministic.
 // v4 odds iteration: deployment-footprint terms join the v3 logistic under the same discipline
 // (a change joins only if it improves BOTH the 5-fold and the rolling walk-forward held-out
 // tests; the v4 additions were also checked across repeated random partitions, mean AUC
@@ -510,7 +510,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     self_check: `lanes sum ${laneSum}/${P.length}; watchlist covered ${covered}/${snapshot.watchlist.length}; board rows ${board.length}; every ranked protocol records no token; ranks 1..${board.length} by expected value.`,
   };
   const radar: RadarData = {
-    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v6',
+    as_of: asOf, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'radar-v7',
     evidence, rows: board,
     live: [...priced].sort((a, b) => b.mcap_usd! - a.mcap_usd!).slice(0, 24).map((p) => ({ slug: p.slug, name: p.name, category: p.category, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, ratio: r4(p.mcap_usd! / p.tvl_usd) })),
     peers_scatter: fitPeers.map((p) => ({ slug: p.slug, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd!, fitted: Math.round(predictValue(vm, p, asOf, terms)) })),
